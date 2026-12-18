@@ -1,0 +1,10 @@
+.git
+.vs
+.vscode
+**/bin/
+**/obj/
+**/TestResults/
+**/coverage/
+.env
+.env.*
+!.env.example

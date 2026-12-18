@@ -1,0 +1,192 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@inject ApiConversacionalClient Api
+
+<PageTitle>Chat de agentes</PageTitle>
+
+<main class="chat-page">
+    <header class="page-header">
+        <div>
+            <p class="eyebrow">LOGÍSTICA · DEMO DE IA</p>
+            <h1>Asistente de operaciones</h1>
+            <p class="page-description">Conversa con agentes especializados y sus herramientas de consulta.</p>
+        </div>
+        <span class="provider-badge"><span></span> API + MCP</span>
+    </header>
+
+    <section class="chat-card" aria-label="Conversación con el agente">
+        <div class="chat-toolbar">
+            <div class="agent-picker">
+                <label for="agent-select">Agente</label>
+                <select id="agent-select"
+                        @bind="_agenteSeleccionado"
+                        @bind:after="CambiarAgente"
+                        disabled="@(_cargandoAgentes || _enviando || _agentes.Count == 0)">
+                    @foreach (var agente in _agentes)
+                    {
+                        <option value="@agente.Id">@agente.Nombre</option>
+                    }
+                </select>
+            </div>
+            <button class="new-chat-button" type="button" @onclick="NuevoChat" disabled="@_enviando">
+                Nueva conversación
+            </button>
+        </div>
+
+        @if (_error is not null)
+        {
+            <div class="error-banner" role="alert">@_error</div>
+        }
+
+        <div class="transcript" aria-live="polite" aria-relevant="additions text">
+            @if (_cargandoAgentes)
+            {
+                <div class="empty-state">Conectando con la API…</div>
+            }
+            else if (_mensajes.Count == 0)
+            {
+                <div class="empty-state">
+                    <div class="empty-icon">✳</div>
+                    <h2>¿En qué te puedo ayudar?</h2>
+                    <p>Elige un agente y escribe una consulta para comenzar.</p>
+                </div>
+            }
+            else
+            {
+                @foreach (var mensaje in _mensajes)
+                {
+                    <article class="message-row @(mensaje.EsUsuario ? "user-message" : "agent-message")">
+                        <div class="message-avatar">@(mensaje.EsUsuario ? "TÚ" : "IA")</div>
+                        <div class="message-content">
+                            <span class="message-author">@(mensaje.EsUsuario ? "Tú" : NombreAgenteSeleccionado)</span>
+                            <p>@mensaje.Contenido</p>
+                        </div>
+                    </article>
+                }
+                @if (_enviando)
+                {
+                    <div class="typing-indicator" role="status">El agente está respondiendo…</div>
+                }
+            }
+        </div>
+
+        <form class="composer" @onsubmit="EnviarAsync" @onsubmit:preventDefault>
+            <label class="visually-hidden" for="chat-message">Escribe tu mensaje</label>
+            <textarea id="chat-message"
+                      @bind="_mensaje"
+                      @bind:event="oninput"
+                      maxlength="2000"
+                      rows="3"
+                      placeholder="Escribe tu consulta…"
+                      disabled="@(_cargandoAgentes || _enviando || _agentes.Count == 0)"></textarea>
+            <div class="composer-footer">
+                <span class="character-count">@_mensaje.Length / 2000</span>
+                <button class="send-button"
+                        type="submit"
+                        disabled="@(_enviando || _cargandoAgentes || string.IsNullOrWhiteSpace(_mensaje) || _agenteSeleccionado is null)">
+                    @(_enviando ? "Enviando…" : "Enviar")
+                    <span aria-hidden="true">↗</span>
+                </button>
+            </div>
+        </form>
+    </section>
+
+    <p class="privacy-note">La demo usa las herramientas MCP de consulta disponibles para el agente seleccionado.</p>
+</main>
+
+@code {
+    private const int MaximoCaracteresMensaje = 2000;
+    private readonly List<MensajeChat> _mensajes = [];
+    private IReadOnlyList<AgenteDisponible> _agentes = [];
+    private string? _agenteSeleccionado;
+    private string? _agenteDeConversacion;
+    private string _mensaje = string.Empty;
+    private Guid? _conversacionId;
+    private string? _error;
+    private bool _cargandoAgentes = true;
+    private bool _enviando;
+
+    private string NombreAgenteSeleccionado =>
+        _agentes.FirstOrDefault(agente => agente.Id == _agenteSeleccionado)?.Nombre
+        ?? "Agente";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _agentes = await Api.ListarAgentesAsync();
+            _agenteSeleccionado = _agentes.FirstOrDefault()?.Id;
+            if (_agentes.Count == 0)
+            {
+                _error = "La API no publicó agentes disponibles.";
+            }
+        }
+        catch (HttpRequestException exception)
+        {
+            _error = exception.Message;
+        }
+        finally
+        {
+            _cargandoAgentes = false;
+        }
+    }
+
+    private void CambiarAgente()
+    {
+        _conversacionId = null;
+        _agenteDeConversacion = null;
+        _mensajes.Clear();
+        _error = null;
+    }
+
+    private void NuevoChat()
+    {
+        _conversacionId = null;
+        _agenteDeConversacion = null;
+        _mensajes.Clear();
+        _mensaje = string.Empty;
+        _error = null;
+    }
+
+    private async Task EnviarAsync()
+    {
+        var contenido = _mensaje.Trim();
+        if (_enviando ||
+            _agenteSeleccionado is null ||
+            string.IsNullOrWhiteSpace(contenido) ||
+            contenido.Length > MaximoCaracteresMensaje)
+        {
+            return;
+        }
+
+        _error = null;
+        _enviando = true;
+        _mensajes.Add(new MensajeChat(true, contenido));
+        _mensaje = string.Empty;
+
+        try
+        {
+            if (_conversacionId is null || _agenteDeConversacion != _agenteSeleccionado)
+            {
+                var conversacion = await Api.CrearConversacionAsync(_agenteSeleccionado);
+                _conversacionId = conversacion.Id;
+                _agenteDeConversacion = conversacion.AgenteId;
+            }
+
+            var respuesta = await Api.EnviarMensajeAsync(_conversacionId.Value, contenido);
+            _mensajes.Add(new MensajeChat(false, respuesta.Respuesta));
+        }
+        catch (HttpRequestException exception)
+        {
+            _mensajes.RemoveAt(_mensajes.Count - 1);
+            _mensaje = contenido;
+            _error = exception.Message;
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private sealed record MensajeChat(bool EsUsuario, string Contenido);
+}

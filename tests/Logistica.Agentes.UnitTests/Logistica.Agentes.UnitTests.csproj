@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Logistica.Agentes.CoreIA\Logistica.Agentes.CoreIA.csproj" />
+    <ProjectReference Include="..\..\src\Logistica.Agentes.Aplicacion\Logistica.Agentes.Aplicacion.csproj" />
+    <ProjectReference Include="..\..\src\Logistica.Agentes.Dominio\Logistica.Agentes.Dominio.csproj" />
+    <ProjectReference Include="..\..\src\Logistica.Agentes.Infraestructura\Logistica.Agentes.Infraestructura.csproj" />
+    <ProjectReference Include="..\..\src\Logistica.Agentes.Rag\Logistica.Agentes.Rag.csproj" />
+  </ItemGroup>
+
+</Project>

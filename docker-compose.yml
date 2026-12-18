@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Configure POSTGRES_ADMIN_PASSWORD in .env}
+      LOGISTICA_DB_NAME: ${LOGISTICA_DB_NAME:-logistica}
+      LOGISTICA_DB_USER: ${LOGISTICA_DB_USER:-logistica_app}
+      LOGISTICA_DB_PASSWORD: ${LOGISTICA_DB_PASSWORD:?Configure LOGISTICA_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mcp:
+    build:
+      context: .
+      dockerfile: src/Logistica.Agentes.Mcp/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: 8080
+      ConnectionStrings__LogisticaDb: "Host=postgres;Port=5432;Database=${LOGISTICA_DB_NAME:-logistica};Username=${LOGISTICA_DB_USER:-logistica_app};Password=${LOGISTICA_DB_PASSWORD};SSL Mode=Disable"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: src/Logistica.Agentes.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: 8080
+      AgenteLogistico__Proveedor: ${AGENTE_LOGISTICO_PROVEEDOR:-Gemini}
+      AgenteLogistico__GeminiApiKey: ${GEMINI_API_KEY:-}
+      AgenteLogistico__ModeloGemini: ${AgenteLogistico__ModeloGemini:-gemini-3.6-flash}
+      AgenteLogistico__EndpointAzureOpenAi: ${AZURE_OPENAI_ENDPOINT:-}
+      AgenteLogistico__NombreDespliegue: ${AZURE_OPENAI_DEPLOYMENT_NAME:-}
+      AgenteLogistico__ApiKey: ${AZURE_OPENAI_API_KEY:-}
+      AgenteLogistico__EndpointOllama: ${OLLAMA_ENDPOINT:-http://ollama:11434/v1}
+      AgenteLogistico__ModeloOllama: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      AgenteLogistico__EndpointMcp: http://mcp:8080/mcp
+      Jwt__PrivateKeyPath: /run/secrets/jwt/private.pem
+      Jwt__PublicKeyPath: /run/secrets/jwt/public.pem
+      AuthBootstrap__Enabled: ${AUTH_BOOTSTRAP_ENABLED:-false}
+      AuthBootstrap__AdministratorPassword: ${AUTH_BOOTSTRAP_ADMINISTRATOR_PASSWORD:-}
+      AuthBootstrap__LogisticsPassword: ${AUTH_BOOTSTRAP_LOGISTICS_PASSWORD:-}
+      ConnectionStrings__LogisticaDb: "Host=postgres;Port=5432;Database=${LOGISTICA_DB_NAME:-logistica};Username=${LOGISTICA_DB_USER:-logistica_app};Password=${LOGISTICA_DB_PASSWORD:?required};SSL Mode=Disable"
+    volumes:
+      - ./secrets/jwt:/run/secrets/jwt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mcp:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5041:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  ollama_data:

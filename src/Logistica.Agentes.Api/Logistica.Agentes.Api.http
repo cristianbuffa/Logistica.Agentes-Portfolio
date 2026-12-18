@@ -1,0 +1,75 @@
+@api = http://localhost:5041
+@username = {{$processEnv API_USERNAME}}
+@password = {{$processEnv API_PASSWORD}}
+@token = {{solicitarToken.response.body.accessToken}}
+
+### Swagger UI (Development)
+GET {{api}}/swagger
+
+### Obtener token de acceso
+# Configure API_USERNAME y API_PASSWORD en el entorno de VS Code.
+# @name solicitarToken
+POST {{api}}/api/auth/token
+Content-Type: application/json
+
+{
+	"username": "{{username}}",
+	"password": "{{password}}"
+}
+
+###
+@pedidoId = {{crearPedido.response.body.id}}
+
+# @name crearPedido
+POST {{api}}/api/pedidos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+	"numero": "PED-HTTP-001",
+	"destinatario": "Cliente de prueba",
+	"direccionDestino": "Calle 123",
+	"fechaEstimadaEntrega": "2026-10-22T18:00:00Z"
+}
+
+### Listar pedidos
+GET {{api}}/api/pedidos
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Consultar pedido creado
+GET {{api}}/api/pedidos/{{pedidoId}}
+Authorization: Bearer {{token}}
+Accept: application/json
+
+### Asignar entrega
+POST {{api}}/api/pedidos/{{pedidoId}}/entrega/estado
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+	"estado": "Asignada"
+}
+
+### Enviar entrega a tránsito
+POST {{api}}/api/pedidos/{{pedidoId}}/entrega/estado
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+	"estado": "EnTransito"
+}
+
+### Registrar entrega efectiva
+POST {{api}}/api/pedidos/{{pedidoId}}/entrega/registrar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+	"fechaEntregaReal": "2026-10-20T12:00:00Z"
+}
+
+### Consultar entregas demoradas a una fecha de referencia explícita
+GET {{api}}/api/entregas/demoradas?fechaReferencia=2026-10-20T12:00:00Z
+Authorization: Bearer {{token}}
+Accept: application/json

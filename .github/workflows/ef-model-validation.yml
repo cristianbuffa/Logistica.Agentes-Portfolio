@@ -1,0 +1,46 @@
+name: EF model validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-model:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore API and referenced projects
+        run: dotnet restore src/Logistica.Agentes.Api/Logistica.Agentes.Api.csproj
+
+      - name: Install dotnet-ef 10.0.13
+        shell: pwsh
+        run: |
+          $toolsDir = Join-Path $env:RUNNER_TEMP 'dotnet-tools'
+          dotnet tool install --tool-path $toolsDir dotnet-ef --version 10.0.13
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $toolsDir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Check for pending EF model changes
+        shell: pwsh
+        env:
+          ConnectionStrings__LogisticaDb: "Host=127.0.0.1;Port=1;Database=ef_model_validation;Username=diagnostic;Password=unused;Timeout=1;SSL Mode=Disable"
+        run: |
+          Write-Host "Validating LogisticaDbContext against the migrations snapshot..."
+          dotnet ef migrations has-pending-model-changes `
+            --project src/Logistica.Agentes.Infraestructura/Logistica.Agentes.Infraestructura.csproj `
+            --startup-project src/Logistica.Agentes.Api/Logistica.Agentes.Api.csproj `
+            --context LogisticaDbContext
+          if ($LASTEXITCODE -ne 0) {
+            $efExitCode = $LASTEXITCODE
+            Write-Host "::error::EF model validation failed with exit code $efExitCode."
+            exit $efExitCode
+          }
+          Write-Host "EF model validation completed successfully."
